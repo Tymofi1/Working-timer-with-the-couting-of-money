@@ -1,0 +1,1754 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#121212" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Hourly" />
+  <title>Hourly — Облік робочого часу</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Динамічний Manifest та іконка для встановлення як PWA на телефон -->
+  <link id="pwa-manifest" rel="manifest" />
+  <link id="apple-icon" rel="apple-touch-icon" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            appBg: '#121212',
+            appCard: '#1E1E1E',
+            appCardHover: '#252525',
+            appBorder: '#2A2A2A',
+            appBlue: '#3B82F6',
+            appRed: '#EF4444',
+            appMuted: '#9CA3AF',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #0B0B0B;
+      color: #FFFFFF;
+      font-family: 'Inter', sans-serif;
+      overscroll-behavior-y: none;
+    }
+
+    /* Приховуємо скролбар для охайного мобільного вигляду */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Стилізація стандартних інпутів дати та часу у темній темі */
+    input[type="date"]::-webkit-calendar-picker-indicator,
+    input[type="time"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+      opacity: 0.7;
+      cursor: pointer;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .animate-pulse-dot {
+      animation: pulseDot 1.5s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="flex justify-center min-h-screen bg-[#090909]">
+
+  <!-- Основний мобільний контейнер (max-w 480px на ПК, на всю ширину на телефоні) -->
+  <div id="app" class="w-full max-w-[480px] bg-appBg min-h-screen flex flex-col relative shadow-2xl border-x border-appBorder/60">
+
+    <!-- ВЕРХНЯ ПАНЕЛЬ (HEADER) -->
+    <header class="sticky top-0 z-30 bg-appBg/95 backdrop-blur-md border-b border-appBorder px-4 py-3 flex items-center justify-between gap-2">
+      <!-- Ліва частина: логотип + селектор активної роботи -->
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <div class="w-9 h-9 rounded-full bg-appCard border border-appBorder flex items-center justify-center font-bold text-sm tracking-tight text-white shrink-0">
+          ГО
+        </div>
+        <div class="relative min-w-0 flex-1">
+          <select id="header-job-filter" aria-label="Фільтр роботи"
+            class="w-full appearance-none bg-transparent text-white font-semibold text-base pr-6 py-1 rounded-lg focus:outline-none truncate cursor-pointer">
+            <!-- Заповнюється динамічно -->
+          </select>
+          <svg class="w-4 h-4 text-appMuted pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Права частина: Живий таймер зміни -->
+      <button id="live-timer-btn" type="button"
+        class="shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all active:scale-95 bg-appCard border border-appBorder text-white hover:bg-appCardHover">
+        <span id="live-timer-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="live-timer-label">Старт</span>
+      </button>
+    </header>
+
+    <!-- БАНЕР АКТИВНОГО ТАЙМЕРА (показується тільки коли йде зміна) -->
+    <div id="active-shift-banner" class="hidden bg-blue-950/60 border-b border-blue-500/30 px-4 py-2.5 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-appBlue animate-pulse-dot"></span>
+        <div>
+          <div class="text-xs text-blue-200 font-medium" id="active-shift-job-name">Зміна триває...</div>
+          <div class="text-xs text-blue-300/80" id="active-shift-start-info">Початок: 12:00</div>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="text-sm font-bold text-white tabular-nums" id="active-shift-elapsed">00:00:00</div>
+        <div class="text-xs text-emerald-400 font-medium tabular-nums" id="active-shift-earned">€0,00</div>
+      </div>
+    </div>
+
+    <!-- ОСНОВНИЙ КОНТЕНТ ВКЛАДОК -->
+    <main class="flex-1 pb-24 overflow-y-auto no-scrollbar">
+
+      <!-- ==================== ВКЛАДКА 1: КАЛЕНДАР ==================== -->
+      <section id="tab-calendar" class="block">
+        <!-- Блок підсумків місяця (як на скріншоті) -->
+        <div class="bg-appCard mx-3 mt-3 rounded-2xl border border-appBorder overflow-hidden shadow-lg">
+          <!-- Шапка вибору місяця -->
+          <div class="px-4 py-3.5 flex items-center justify-between border-b border-appBorder bg-[#191919]">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <button id="month-title-btn" type="button" class="text-base font-bold text-white flex items-center gap-1.5 hover:text-appBlue transition">
+                  <span id="current-month-label">листопад 2026 р.</span>
+                  <svg class="w-4 h-4 text-appMuted" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+              </div>
+              <div id="month-summary-stats" class="text-xs font-medium text-appMuted mt-0.5 tabular-nums">
+                €0,00 • 0h 00m
+              </div>
+            </div>
+
+            <!-- Стрілки навігації по місяцях + кнопка порядку сортування -->
+            <div class="flex items-center gap-1">
+              <button id="toggle-sort-btn" type="button" title="Змінити порядок днів"
+                class="p-2 rounded-xl text-appMuted hover:text-white hover:bg-appCardHover active:scale-95 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                </svg>
+              </button>
+              <button id="prev-month-btn" type="button" aria-label="Попередній місяць"
+                class="p-2 rounded-xl text-appMuted hover:text-white hover:bg-appCardHover active:scale-95 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+              <button id="next-month-btn" type="button" aria-label="Наступний місяць"
+                class="p-2 rounded-xl text-appMuted hover:text-white hover:bg-appCardHover active:scale-95 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Вертикальний список усіх днів місяця -->
+          <div id="calendar-days-list" class="divide-y divide-appBorder">
+            <!-- Дні генеруються через JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ВКЛАДКА 2: РОБОТИ ==================== -->
+      <section id="tab-jobs" class="hidden px-3 pt-3 space-y-3">
+        <div class="flex items-center justify-between px-1">
+          <div>
+            <h2 class="text-lg font-bold text-white">Мої роботи та ставки</h2>
+            <p class="text-xs text-appMuted">Налаштуйте погодинну оплату для кожного місця роботи</p>
+          </div>
+          <button id="open-add-job-btn" type="button"
+            class="bg-appBlue hover:bg-blue-500 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md active:scale-95 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Додати</span>
+          </button>
+        </div>
+
+        <div id="jobs-list-container" class="space-y-2.5">
+          <!-- Картки робіт генеруються через JS -->
+        </div>
+      </section>
+
+      <!-- ==================== ВКЛАДКА 3: ЗВІТ ==================== -->
+      <section id="tab-reports" class="hidden px-3 pt-3 space-y-3">
+        <div class="flex items-center justify-between px-1">
+          <h2 class="text-lg font-bold text-white">Звіт та статистика</h2>
+          <button id="export-csv-btn" type="button"
+            class="bg-appCard hover:bg-appCardHover border border-appBorder text-white text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 active:scale-95 transition">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Експорт CSV</span>
+          </button>
+        </div>
+
+        <!-- Фільтри періоду -->
+        <div class="grid grid-cols-4 gap-1.5 bg-appCard p-1 rounded-2xl border border-appBorder">
+          <button type="button" data-period="week" class="report-period-btn py-2 px-1 rounded-xl text-xs font-medium text-appMuted transition">Тиждень</button>
+          <button type="button" data-period="month" class="report-period-btn py-2 px-1 rounded-xl text-xs font-semibold bg-appBlue text-white transition">Цей місяць</button>
+          <button type="button" data-period="prev_month" class="report-period-btn py-2 px-1 rounded-xl text-xs font-medium text-appMuted transition">Минулий</button>
+          <button type="button" data-period="all" class="report-period-btn py-2 px-1 rounded-xl text-xs font-medium text-appMuted transition">Увесь час</button>
+        </div>
+
+        <!-- Картки KPI -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-appCard border border-appBorder rounded-2xl p-3.5">
+            <div class="text-xs text-appMuted">Загальний заробіток</div>
+            <div id="report-total-gross" class="text-xl font-bold text-white mt-1 tabular-nums">€0,00</div>
+            <div id="report-total-net" class="text-[11px] text-emerald-400 mt-0.5 tabular-nums">Чистими: €0,00</div>
+          </div>
+          <div class="bg-appCard border border-appBorder rounded-2xl p-3.5">
+            <div class="text-xs text-appMuted">Відпрацьовано годин</div>
+            <div id="report-total-hours" class="text-xl font-bold text-white mt-1 tabular-nums">0h 00m</div>
+            <div id="report-shifts-count" class="text-[11px] text-appMuted mt-0.5">0 змін</div>
+          </div>
+          <div class="bg-appCard border border-appBorder rounded-2xl p-3.5">
+            <div class="text-xs text-appMuted">Середнє за зміну</div>
+            <div id="report-avg-shift" class="text-lg font-bold text-white mt-1 tabular-nums">€0,00</div>
+          </div>
+          <div class="bg-appCard border border-appBorder rounded-2xl p-3.5">
+            <div class="text-xs text-appMuted">Середня ставка</div>
+            <div id="report-avg-rate" class="text-lg font-bold text-white mt-1 tabular-nums">€0,00/год</div>
+          </div>
+        </div>
+
+        <!-- Розбивка по роботах -->
+        <div class="bg-appCard border border-appBorder rounded-2xl p-4">
+          <h3 class="text-sm font-semibold text-white mb-3">Розподіл за роботами</h3>
+          <div id="report-jobs-breakdown" class="space-y-3">
+            <!-- Генерується динамічно -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ВКЛАДКА 4: НАЛАШТУВАННЯ ==================== -->
+      <section id="tab-settings" class="hidden px-3 pt-3 space-y-3">
+        <div class="px-1">
+          <h2 class="text-lg font-bold text-white">Налаштування</h2>
+          <p class="text-xs text-appMuted">Параметри обліку та збереження даних</p>
+        </div>
+
+        <!-- Основні параметри -->
+        <div class="bg-appCard border border-appBorder rounded-2xl divide-y divide-appBorder">
+          <div class="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-sm font-medium text-white">Основна валюта</div>
+              <div class="text-xs text-appMuted">Відображається у календарі та звітах</div>
+            </div>
+            <select id="setting-currency" class="bg-[#141414] border border-appBorder text-white text-sm font-semibold rounded-xl px-3 py-2 focus:outline-none focus:border-appBlue">
+              <option value="€">€ (EUR)</option>
+              <option value="₴">₴ (UAH)</option>
+              <option value="$">$ (USD)</option>
+              <option value="£">£ (GBP)</option>
+              <option value="zł">zł (PLN)</option>
+            </select>
+          </div>
+
+          <div class="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-sm font-medium text-white">Перерва за замовчуванням</div>
+              <div class="text-xs text-appMuted">Хвилин відніматиметься автоматично</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="setting-default-break" type="number" min="0" max="480" step="5"
+                class="w-20 bg-[#141414] border border-appBorder text-white text-sm font-semibold rounded-xl px-3 py-2 text-right focus:outline-none focus:border-appBlue" />
+              <span class="text-xs text-appMuted">хв</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Резервне копіювання -->
+        <div class="bg-appCard border border-appBorder rounded-2xl p-4 space-y-3">
+          <div>
+            <div class="text-sm font-semibold text-white">Резервна копія даних</div>
+            <div class="text-xs text-appMuted mt-0.5">Усі записи зберігаються локально у пам'яті вашого телефона без лімітів. Зберігайте копію перед очищенням браузера.</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="backup-export-btn" type="button"
+              class="bg-[#141414] hover:bg-appCardHover border border-appBorder text-white text-xs font-semibold py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <svg class="w-4 h-4 text-appBlue" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>Експорт JSON</span>
+            </button>
+
+            <label class="bg-[#141414] hover:bg-appCardHover border border-appBorder text-white text-xs font-semibold py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition cursor-pointer">
+              <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              <span>Імпорт JSON</span>
+              <input id="backup-import-input" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+
+          <div class="pt-2 border-t border-appBorder flex flex-col gap-2">
+            <button id="clear-sample-btn" type="button"
+              class="w-full bg-[#141414] hover:bg-appCardHover border border-appBorder text-amber-400 text-xs font-semibold py-2.5 px-3 rounded-xl active:scale-95 transition">
+              Видалити демонстраційні записи
+            </button>
+            <button id="reset-all-btn" type="button"
+              class="w-full bg-red-950/40 hover:bg-red-950/70 border border-red-500/30 text-appRed text-xs font-semibold py-2.5 px-3 rounded-xl active:scale-95 transition">
+              Очистити всі дані повністю
+            </button>
+          </div>
+        </div>
+
+        <!-- Інструкція встановлення на телефон -->
+        <div class="bg-appCard border border-appBorder rounded-2xl p-4 space-y-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span class="text-sm font-semibold text-white">Як встановити як додаток на телефон</span>
+          </div>
+          <p class="text-xs text-appMuted leading-relaxed">
+            <strong class="text-white">Android (Chrome):</strong> Натисніть три крапки <span class="text-white">⋮</span> у правому верхньому куті → <span class="text-white">«Додати на головний екран»</span> або <span class="text-white">«Установити додаток»</span>.<br/>
+            <strong class="text-white">iPhone (Safari):</strong> Натисніть кнопку <span class="text-white">«Поділитися»</span> знизу → <span class="text-white">«На екран "Дім"»</span>. Працює повністю офлайн!
+          </p>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ПЛАВАЮЧА КНОПКА ДОДАВАННЯ ЗМІНИ (FAB - як на скріншоті) -->
+    <button id="fab-add-shift" type="button" aria-label="Додати запис про роботу"
+      class="fixed bottom-20 right-4 sm:right-[calc(50%-224px)] z-30 w-14 h-14 rounded-2xl bg-appBlue hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 flex items-center justify-center active:scale-90 transition-transform">
+      <!-- Іконка документа з плюсиком -->
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+      </svg>
+    </button>
+
+    <!-- НИЖНЯ ПАНЕЛЬ НАВІГАЦІЇ (4 вкладки) -->
+    <nav class="fixed bottom-0 w-full max-w-[480px] z-30 bg-[#161616]/95 backdrop-blur-md border-t border-appBorder px-2 py-1.5 grid grid-cols-4">
+      <button type="button" data-tab="jobs" class="nav-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-appMuted hover:text-white transition">
+        <div class="nav-icon-wrap px-4 py-1 rounded-full transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <span class="text-[11px] font-medium mt-0.5">Роботи</span>
+      </button>
+
+      <button type="button" data-tab="calendar" class="nav-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-white transition">
+        <div class="nav-icon-wrap px-4 py-1 rounded-full bg-appCardHover transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <span class="text-[11px] font-semibold mt-0.5">Календар</span>
+      </button>
+
+      <button type="button" data-tab="reports" class="nav-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-appMuted hover:text-white transition">
+        <div class="nav-icon-wrap px-4 py-1 rounded-full transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+          </svg>
+        </div>
+        <span class="text-[11px] font-medium mt-0.5">Звіт</span>
+      </button>
+
+      <button type="button" data-tab="settings" class="nav-tab-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-appMuted hover:text-white transition">
+        <div class="nav-icon-wrap px-4 py-1 rounded-full transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </div>
+        <span class="text-[11px] font-medium mt-0.5">Налаштув...</span>
+      </button>
+    </nav>
+
+    <!-- ==================== МОДАЛЬНЕ ВІКНО: ДОДАТИ / РЕДАГУВАТИ ЗМІНУ ==================== -->
+    <div id="shift-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full max-w-[480px] bg-appCard border-t sm:border border-appBorder rounded-t-3xl sm:rounded-3xl p-5 space-y-4 animate-fade-in">
+        <div class="flex items-center justify-between">
+          <h3 id="shift-modal-title" class="text-lg font-bold text-white">Новий запис</h3>
+          <button type="button" id="close-shift-modal" class="p-2 rounded-xl text-appMuted hover:text-white hover:bg-appCardHover">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <form id="shift-form" class="space-y-3.5">
+          <input type="hidden" id="shift-id" />
+
+          <!-- Дата та робота -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Дата зміни</label>
+              <input id="shift-date" type="date" required
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue" />
+            </div>
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Робота / Ставка</label>
+              <select id="shift-job-id" required
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue">
+              </select>
+            </div>
+          </div>
+
+          <!-- Початок та кінець зміни -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Початок</label>
+              <input id="shift-start" type="time" required value="09:00"
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue" />
+            </div>
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Кінець</label>
+              <input id="shift-end" type="time" required value="17:00"
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue" />
+            </div>
+          </div>
+
+          <!-- Перерва та нотатка -->
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Перерва (хв)</label>
+              <input id="shift-break" type="number" min="0" max="480" step="5" value="0"
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue" />
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs text-appMuted mb-1">Нотатка (необов'язково)</label>
+              <input id="shift-note" type="text" placeholder="Наприклад: об'єкт на вул. Садовій"
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white placeholder-neutral-600 focus:outline-none focus:border-appBlue" />
+            </div>
+          </div>
+
+          <!-- Попередній підрахунок у реальному часі -->
+          <div class="bg-[#141414] border border-appBorder rounded-2xl p-3.5 flex items-center justify-between">
+            <div>
+              <div class="text-xs text-appMuted">Чистий робочий час</div>
+              <div id="shift-preview-duration" class="text-base font-bold text-white tabular-nums">8h 00m</div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-appMuted">Заробіток за зміну</div>
+              <div id="shift-preview-earnings" class="text-lg font-bold text-appBlue tabular-nums">€50,00</div>
+            </div>
+          </div>
+
+          <!-- Кнопки дій -->
+          <div class="flex items-center gap-2.5 pt-1">
+            <button id="delete-shift-btn" type="button"
+              class="hidden px-4 py-3 rounded-xl bg-red-950/50 border border-red-500/30 text-appRed text-sm font-semibold hover:bg-red-950/80 active:scale-95 transition">
+              Видалити
+            </button>
+            <button type="submit"
+              class="flex-1 py-3 rounded-xl bg-appBlue hover:bg-blue-500 text-white text-sm font-semibold shadow-lg shadow-blue-600/20 active:scale-95 transition">
+              Зберегти запис
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== МОДАЛЬНЕ ВІКНО: СПИСОК ЗМІН ЗА КОНКРЕТНИЙ ДЕНЬ ==================== -->
+    <div id="day-entries-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full max-w-[480px] bg-appCard border-t sm:border border-appBorder rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 id="day-modal-title" class="text-lg font-bold text-white">27 листопада 2026</h3>
+            <p id="day-modal-subtitle" class="text-xs text-appMuted">Записи за день</p>
+          </div>
+          <button type="button" id="close-day-modal" class="p-2 rounded-xl text-appMuted hover:text-white hover:bg-appCardHover">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="day-modal-list" class="space-y-2 max-h-64 overflow-y-auto no-scrollbar">
+          <!-- Список змін дня -->
+        </div>
+
+        <button id="day-modal-add-btn" type="button"
+          class="w-full py-3 rounded-xl bg-appBlue hover:bg-blue-500 text-white text-sm font-semibold flex items-center justify-center gap-2 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Додати ще зміну в цей день</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== МОДАЛЬНЕ ВІКНО: ДОДАТИ / РЕДАГУВАТИ РОБОТУ ==================== -->
+    <div id="job-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full max-w-[480px] bg-appCard border-t sm:border border-appBorder rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 id="job-modal-title" class="text-lg font-bold text-white">Нова робота</h3>
+          <button type="button" id="close-job-modal" class="p-2 rounded-xl text-appMuted hover:text-white hover:bg-appCardHover">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <form id="job-form" class="space-y-3.5">
+          <input type="hidden" id="job-id" />
+
+          <div>
+            <label class="block text-xs text-appMuted mb-1">Назва роботи або проєкту</label>
+            <input id="job-name" type="text" required placeholder="Наприклад: Working Time або Монтаж"
+              class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white placeholder-neutral-600 focus:outline-none focus:border-appBlue" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Ставка за годину</label>
+              <input id="job-rate" type="number" min="0" step="0.01" required placeholder="6.25"
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue" />
+            </div>
+            <div>
+              <label class="block text-xs text-appMuted mb-1">Податок / відрахування (%)</label>
+              <input id="job-tax" type="number" min="0" max="99" step="0.1" value="0"
+                class="w-full bg-[#141414] border border-appBorder rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-appBlue" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-appMuted mb-1.5">Колір мітки</label>
+            <div id="job-color-picker" class="flex items-center gap-2.5">
+              <!-- Кольори генеруються через JS -->
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 pt-2">
+            <button id="delete-job-btn" type="button"
+              class="hidden px-4 py-3 rounded-xl bg-red-950/50 border border-red-500/30 text-appRed text-sm font-semibold hover:bg-red-950/80 active:scale-95 transition">
+              Видалити
+            </button>
+            <button type="submit"
+              class="flex-1 py-3 rounded-xl bg-appBlue hover:bg-blue-500 text-white text-sm font-semibold shadow-lg shadow-blue-600/20 active:scale-95 transition">
+              Зберегти роботу
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== МОДАЛЬНЕ ПІДТВЕРДЖЕННЯ (ЗАМІСТЬ confirm()) ==================== -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="w-full max-w-[360px] bg-appCard border border-appBorder rounded-3xl p-5 space-y-4 shadow-2xl">
+        <h3 id="confirm-title" class="text-base font-bold text-white">Підтвердження</h3>
+        <p id="confirm-message" class="text-xs text-appMuted leading-relaxed">Ви впевнені?</p>
+        <div class="flex items-center gap-2.5">
+          <button id="confirm-cancel-btn" type="button"
+            class="flex-1 py-2.5 rounded-xl bg-[#141414] border border-appBorder text-white text-xs font-semibold hover:bg-appCardHover transition">
+            Скасувати
+          </button>
+          <button id="confirm-ok-btn" type="button"
+            class="flex-1 py-2.5 rounded-xl bg-appRed text-white text-xs font-semibold hover:bg-red-500 transition">
+            Підтвердити
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- СПЛИВАЮЧЕ ПОВІДОМЛЕННЯ (TOAST) -->
+    <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-opacity duration-200">
+      <div id="toast-text" class="bg-[#262626] border border-appBorder text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl whitespace-nowrap">
+        Збережено
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * HOURLY PWA — Трекер робочого часу та заробітку
+     * Повністю автономний додаток зі збереженням у localStorage
+     * =========================================================================
+     */
+
+    (function () {
+      'use strict';
+
+      // --- 1. НАЛАШТУВАННЯ PWA MANIFEST ТА ІКОНКИ ---
+      function setupPWA() {
+        const svgIcon = `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <rect width="512" height="512" rx="112" fill="#121212"/>
+            <circle cx="256" cy="256" r="168" fill="none" stroke="#3B82F6" stroke-width="32"/>
+            <path d="M256 152v112l76 44" fill="none" stroke="#FFFFFF" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>`;
+        const iconDataUri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon.trim());
+
+        const appleIcon = document.getElementById('apple-icon');
+        if (appleIcon) appleIcon.href = iconDataUri;
+
+        const manifest = {
+          name: 'Hourly — Облік робочого часу',
+          short_name: 'Hourly',
+          description: 'Мобільний трекер робочих змін та погодинного заробітку',
+          start_url: '.',
+          display: 'standalone',
+          background_color: '#121212',
+          theme_color: '#121212',
+          icons: [
+            { src: iconDataUri, sizes: '192x192', type: 'image/svg+xml' },
+            { src: iconDataUri, sizes: '512x512', type: 'image/svg+xml' }
+          ]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+        const manifestUrl = URL.createObjectURL(manifestBlob);
+        const manifestLink = document.getElementById('pwa-manifest');
+        if (manifestLink) manifestLink.href = manifestUrl;
+      }
+
+      // --- 2. КОНСТАНТИ ТА СТАН ДОДАТКА ---
+      const STORAGE_KEY = 'hourly_ua_tracker_v1';
+
+      const MONTHS_UA = [
+        'січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
+        'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'
+      ];
+
+      const MONTHS_GENITIVE_UA = [
+        'січня', 'лютого', 'березня', 'квітня', 'травня', 'червня',
+        'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'
+      ];
+
+      // Скорочення днів тижня (0 = Неділя ... 6 = Субота) як на скріншоті
+      const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+      const JOB_COLORS = [
+        '#3B82F6', // Синій (за замовчуванням)
+        '#10B981', // Смарагдовий
+        '#F59E0B', // Бурштиновий
+        '#8B5CF6', // Фіолетовий
+        '#EC4899', // Рожевий
+        '#06B6D4'  // Бірюзовий
+      ];
+
+      // Початковий стан за замовчуванням
+      function getDefaultState() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const defaultJobId = 'job_default_1';
+
+        // Декілька прикладів змін у поточному місяці, щоб одразу було видно інтерфейс
+        const sampleEntries = [
+          {
+            id: 'sample_1',
+            date: `${year}-${month}-25`,
+            jobId: defaultJobId,
+            start: '11:20',
+            end: '13:40',
+            breakMinutes: 0,
+            note: 'Демо-запис',
+            isSample: true
+          },
+          {
+            id: 'sample_2',
+            date: `${year}-${month}-26`,
+            jobId: defaultJobId,
+            start: '12:10',
+            end: '16:20',
+            breakMinutes: 0,
+            note: 'Демо-запис',
+            isSample: true
+          },
+          {
+            id: 'sample_3',
+            date: `${year}-${month}-27`,
+            jobId: defaultJobId,
+            start: '12:00',
+            end: '16:00',
+            breakMinutes: 0,
+            note: 'Демо-запис',
+            isSample: true
+          }
+        ];
+
+        return {
+          settings: {
+            currency: '€',
+            defaultBreak: 0,
+            reverseDays: true // Як на скріншоті: свіжіші дні зверху (27, 26, 25...)
+          },
+          jobs: [
+            {
+              id: defaultJobId,
+              name: 'Working Time',
+              rate: 6.25,
+              tax: 0,
+              color: '#3B82F6'
+            }
+          ],
+          entries: sampleEntries,
+          activeShift: null // { jobId, startTimeISO }
+        };
+      }
+
+      let state = loadState();
+      let currentTab = 'calendar';
+      let viewYear = new Date().getFullYear();
+      let viewMonth = new Date().getMonth(); // 0-11
+      let selectedJobFilter = 'all';
+      let reportPeriod = 'month';
+      let selectedJobColor = JOB_COLORS[0];
+      let liveTimerInterval = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return getDefaultState();
+          const parsed = JSON.parse(raw);
+          const def = getDefaultState();
+          return {
+            settings: { ...def.settings, ...(parsed.settings || {}) },
+            jobs: Array.isArray(parsed.jobs) && parsed.jobs.length ? parsed.jobs : def.jobs,
+            entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+            activeShift: parsed.activeShift || null
+          };
+        } catch (err) {
+          console.error('Помилка читання localStorage:', err);
+          return getDefaultState();
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          showToast('Помилка збереження даних у памʼять');
+        }
+      }
+
+      // --- 3. ДОПОМІЖНІ ФУНКЦІЇ РОЗРАХУНКІВ ТА ФОРМАТУВАННЯ ---
+
+      // Форматування грошей з комою (наприклад: €114,59)
+      function formatMoney(amount) {
+        const currency = state.settings.currency || '€';
+        const val = Number.isFinite(amount) ? amount : 0;
+        return `${currency}${val.toFixed(2).replace('.', ',')}`;
+      }
+
+      // Форматування хвилин у "18h 20m"
+      function formatDuration(totalMinutes) {
+        const mins = Math.max(0, Math.round(totalMinutes));
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        return `${h}h ${String(m).padStart(2, '0')}m`;
+      }
+
+      // Розрахунок тривалості зміни у хвилинах (підтримує перехід через опівніч)
+      function calcShiftMinutes(startStr, endStr, breakMins = 0) {
+        if (!startStr || !endStr) return 0;
+        const [sh, sm] = startStr.split(':').map(Number);
+        const [eh, em] = endStr.split(':').map(Number);
+        let startTotal = sh * 60 + sm;
+        let endTotal = eh * 60 + em;
+        if (endTotal < startTotal) {
+          endTotal += 24 * 60; // Зміна перейшла через 00:00
+        }
+        const net = endTotal - startTotal - (Number(breakMins) || 0);
+        return Math.max(0, net);
+      }
+
+      // Розрахунок заробітку за конкретний запис
+      function calcEntryMetrics(entry) {
+        const job = state.jobs.find(j => j.id === entry.jobId) || state.jobs[0] || { rate: 0, tax: 0, name: 'Робота', color: '#3B82F6' };
+        const minutes = calcShiftMinutes(entry.start, entry.end, entry.breakMinutes);
+        const hours = minutes / 60;
+        const gross = hours * (Number(job.rate) || 0);
+        const taxRate = Number(job.tax) || 0;
+        const net = gross * (1 - taxRate / 100);
+        return { job, minutes, hours, gross, net };
+      }
+
+      function toISODate(year, monthZeroBased, day) {
+        return `${year}-${String(monthZeroBased + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        const toastText = document.getElementById('toast-text');
+        toastText.textContent = msg;
+        toast.classList.remove('opacity-0');
+        toast.classList.add('opacity-100');
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => {
+          toast.classList.remove('opacity-100');
+          toast.classList.add('opacity-0');
+        }, 2300);
+      }
+
+      // Власне вікно підтвердження замість confirm()
+      function askConfirm(title, message, onConfirm) {
+        const modal = document.getElementById('confirm-modal');
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-message').textContent = message;
+        modal.classList.remove('hidden');
+
+        const okBtn = document.getElementById('confirm-ok-btn');
+        const cancelBtn = document.getElementById('confirm-cancel-btn');
+
+        const cleanup = () => {
+          modal.classList.add('hidden');
+          okBtn.onclick = null;
+          cancelBtn.onclick = null;
+        };
+
+        cancelBtn.onclick = cleanup;
+        okBtn.onclick = () => {
+          cleanup();
+          onConfirm();
+        };
+      }
+
+      // --- 4. РЕНДЕРИНГ ВЕРХНЬОГО ФІЛЬТРУ РОБІТ ТА ЖИВОГО ТАЙМЕРА ---
+
+      function renderHeaderJobFilter() {
+        const select = document.getElementById('header-job-filter');
+        const prevVal = selectedJobFilter;
+        select.innerHTML = '';
+
+        const optAll = document.createElement('option');
+        optAll.value = 'all';
+        optAll.textContent = state.jobs.length > 1 ? 'Усі роботи (погодинна)' : `${state.jobs[0].name} (${formatMoney(state.jobs[0].rate)}/год)`;
+        optAll.className = 'bg-[#1E1E1E] text-white';
+        select.appendChild(optAll);
+
+        if (state.jobs.length > 1) {
+          state.jobs.forEach(job => {
+            const opt = document.createElement('option');
+            opt.value = job.id;
+            opt.textContent = `${job.name} (${formatMoney(job.rate)}/год)`;
+            opt.className = 'bg-[#1E1E1E] text-white';
+            select.appendChild(opt);
+          });
+        }
+
+        if ([...select.options].some(o => o.value === prevVal)) {
+          select.value = prevVal;
+        } else {
+          selectedJobFilter = 'all';
+          select.value = 'all';
+        }
+      }
+
+      function updateLiveTimerUI() {
+        const btn = document.getElementById('live-timer-btn');
+        const dot = document.getElementById('live-timer-dot');
+        const label = document.getElementById('live-timer-label');
+        const banner = document.getElementById('active-shift-banner');
+
+        if (!state.activeShift) {
+          btn.className = 'shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all active:scale-95 bg-appCard border border-appBorder text-white hover:bg-appCardHover';
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          label.textContent = 'Старт';
+          banner.classList.add('hidden');
+          if (liveTimerInterval) {
+            clearInterval(liveTimerInterval);
+            liveTimerInterval = null;
+          }
+          return;
+        }
+
+        // Якщо таймер активний
+        btn.className = 'shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all active:scale-95 bg-red-950/70 border border-red-500/40 text-red-200 hover:bg-red-950';
+        dot.className = 'w-2 h-2 rounded-full bg-appRed animate-pulse-dot';
+        label.textContent = 'Стоп';
+        banner.classList.remove('hidden');
+
+        const job = state.jobs.find(j => j.id === state.activeShift.jobId) || state.jobs[0];
+        const startDate = new Date(state.activeShift.startTimeISO);
+        const startHHMM = `${String(startDate.getHours()).padStart(2, '0')}:${String(startDate.getMinutes()).padStart(2, '0')}`;
+
+        document.getElementById('active-shift-job-name').textContent = job ? job.name : 'Робоча зміна';
+        document.getElementById('active-shift-start-info').textContent = `Початок о ${startHHMM}`;
+
+        const tick = () => {
+          if (!state.activeShift) return;
+          const diffMs = Math.max(0, Date.now() - new Date(state.activeShift.startTimeISO).getTime());
+          const totalSec = Math.floor(diffMs / 1000);
+          const hrs = Math.floor(totalSec / 3600);
+          const mins = Math.floor((totalSec % 3600) / 60);
+          const secs = totalSec % 60;
+
+          document.getElementById('active-shift-elapsed').textContent =
+            `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+          const earned = (diffMs / 3600000) * (job ? Number(job.rate) : 0);
+          document.getElementById('active-shift-earned').textContent = formatMoney(earned);
+        };
+
+        tick();
+        if (!liveTimerInterval) {
+          liveTimerInterval = setInterval(tick, 1000);
+        }
+      }
+
+      // --- 5. РЕНДЕРИНГ ВКЛАДКИ "КАЛЕНДАР" ---
+
+      function renderCalendar() {
+        document.getElementById('current-month-label').textContent = `${MONTHS_UA[viewMonth]} ${viewYear} р.`;
+
+        const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+        const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-`;
+
+        // Фільтруємо записи за обраним місяцем та роботою
+        const monthEntries = state.entries.filter(entry => {
+          if (!entry.date.startsWith(monthPrefix)) return false;
+          if (selectedJobFilter !== 'all' && entry.jobId !== selectedJobFilter) return false;
+          return true;
+        });
+
+        // Загальна сума за місяць
+        let totalMonthMinutes = 0;
+        let totalMonthEarned = 0;
+        monthEntries.forEach(entry => {
+          const m = calcEntryMetrics(entry);
+          totalMonthMinutes += m.minutes;
+          totalMonthEarned += m.gross;
+        });
+
+        document.getElementById('month-summary-stats').textContent =
+          `${formatMoney(totalMonthEarned)} • ${formatDuration(totalMonthMinutes)}`;
+
+        // Формуємо список днів місяця
+        const dayNumbers = [];
+        for (let d = 1; d <= daysInMonth; d++) dayNumbers.push(d);
+        if (state.settings.reverseDays) dayNumbers.reverse();
+
+        const todayISO = toISODate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+        const listEl = document.getElementById('calendar-days-list');
+        listEl.innerHTML = '';
+
+        dayNumbers.forEach(day => {
+          const dateObj = new Date(viewYear, viewMonth, day);
+          const dayOfWeek = dateObj.getDay(); // 0 = Sun, 6 = Sat
+          const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
+          const isoDate = toISODate(viewYear, viewMonth, day);
+          const isToday = isoDate === todayISO;
+
+          const dayEntries = monthEntries
+            .filter(e => e.date === isoDate)
+            .sort((a, b) => a.start.localeCompare(b.start));
+
+          const hasEntries = dayEntries.length > 0;
+
+          // Рахуємо підсумок за день
+          let dayEarned = 0;
+          dayEntries.forEach(e => {
+            dayEarned += calcEntryMetrics(e).gross;
+          });
+
+          const row = document.createElement('div');
+          row.className = `relative flex items-center justify-between px-4 py-3.5 transition-colors cursor-pointer select-none active:bg-appCardHover ${
+            isToday ? 'bg-blue-950/15' : 'hover:bg-appCardHover/70'
+          }`;
+
+          // Синя вертикальна смужка зліва, якщо є записи (як на скріншоті)
+          let leftBarHtml = '';
+          if (hasEntries) {
+            const firstJob = calcEntryMetrics(dayEntries[0]).job;
+            const barColor = firstJob.color || '#3B82F6';
+            leftBarHtml = `<span class="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full" style="background-color: ${barColor}"></span>`;
+          }
+
+          // Ліва колонка: день тижня + число
+          const dayTextColor = isWeekend ? 'text-appRed' : 'text-white';
+          const leftColHtml = `
+            <div class="w-11 shrink-0 flex flex-col items-start">
+              <span class="text-xs font-semibold leading-tight ${dayTextColor}">${WEEKDAYS_SHORT[dayOfWeek]}</span>
+              <span class="text-xs font-semibold leading-tight mt-0.5 ${dayTextColor}">${day}</span>
+            </div>
+          `;
+
+          // Центральна та права колонки (якщо є зміни в цей день)
+          let centerAndRightHtml = '';
+          if (hasEntries) {
+            const firstEntry = dayEntries[0];
+            const firstMetrics = calcEntryMetrics(firstEntry);
+            const timeLabel = dayEntries.length === 1
+              ? `${firstEntry.start} - ${firstEntry.end}`
+              : `${firstEntry.start} - ${dayEntries[dayEntries.length - 1].end}`;
+
+            const subLabel = dayEntries.length === 1
+              ? (firstEntry.note ? `${firstMetrics.job.name} • ${firstEntry.note}` : firstMetrics.job.name)
+              : `${dayEntries.length} змін за день`;
+
+            centerAndRightHtml = `
+              <div class="flex-1 min-w-0 pr-3">
+                <div class="text-sm font-semibold text-white tracking-tight truncate">${timeLabel}</div>
+                <div class="text-xs text-appMuted truncate mt-0.5">${escapeHtml(subLabel)}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-sm font-bold text-white tabular-nums">${formatMoney(dayEarned)}</div>
+                <div class="text-[11px] text-appMuted mt-0.5">${dayEntries.length} items</div>
+              </div>
+            `;
+          } else {
+            centerAndRightHtml = `
+              <div class="flex-1 flex items-center justify-end">
+                ${isToday ? '<span class="text-[11px] text-appBlue/80 font-medium">Сьогодні</span>' : ''}
+              </div>
+            `;
+          }
+
+          row.innerHTML = leftBarHtml + leftColHtml + centerAndRightHtml;
+
+          // Клік по рядку дня
+          row.addEventListener('click', () => {
+            if (dayEntries.length === 0) {
+              openShiftModal({ date: isoDate });
+            } else if (dayEntries.length === 1) {
+              openShiftModal({ entry: dayEntries[0] });
+            } else {
+              openDayEntriesModal(isoDate, dayEntries);
+            }
+          });
+
+          listEl.appendChild(row);
+        });
+      }
+
+      // --- 6. РЕНДЕРИНГ ВКЛАДКИ "РОБОТИ" ---
+
+      function renderJobs() {
+        const container = document.getElementById('jobs-list-container');
+        container.innerHTML = '';
+
+        state.jobs.forEach(job => {
+          // Рахуємо статистику по цій роботі за весь час
+          const jobEntries = state.entries.filter(e => e.jobId === job.id);
+          let totalMins = 0;
+          let totalEarned = 0;
+          jobEntries.forEach(e => {
+            const m = calcEntryMetrics(e);
+            totalMins += m.minutes;
+            totalEarned += m.gross;
+          });
+
+          const card = document.createElement('div');
+          card.className = 'bg-appCard border border-appBorder rounded-2xl p-4 flex items-center justify-between gap-3 active:bg-appCardHover transition cursor-pointer';
+          card.innerHTML = `
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-3.5 h-10 rounded-full shrink-0" style="background-color: ${job.color || '#3B82F6'}"></span>
+              <div class="min-w-0">
+                <div class="text-base font-bold text-white truncate">${escapeHtml(job.name)}</div>
+                <div class="text-xs text-appMuted mt-0.5">
+                  Ставка: <span class="text-white font-semibold">${formatMoney(job.rate)}/год</span>
+                  ${Number(job.tax) > 0 ? ` • Податок: ${job.tax}%` : ''}
+                </div>
+                <div class="text-[11px] text-appMuted mt-1">
+                  Усього: ${formatDuration(totalMins)} (${formatMoney(totalEarned)})
+                </div>
+              </div>
+            </div>
+            <div class="p-2 rounded-xl bg-[#141414] border border-appBorder text-appMuted">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+              </svg>
+            </div>
+          `;
+
+          card.addEventListener('click', () => openJobModal(job));
+          container.appendChild(card);
+        });
+      }
+
+      // --- 7. РЕНДЕРИНГ ВКЛАДКИ "ЗВІТ" ---
+
+      function getFilteredReportEntries() {
+        const now = new Date();
+        const todayStr = toISODate(now.getFullYear(), now.getMonth(), now.getDate());
+
+        return state.entries.filter(entry => {
+          if (selectedJobFilter !== 'all' && entry.jobId !== selectedJobFilter) return false;
+
+          if (reportPeriod === 'all') return true;
+
+          if (reportPeriod === 'month') {
+            const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+            return entry.date.startsWith(prefix);
+          }
+
+          if (reportPeriod === 'prev_month') {
+            const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const prefix = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}-`;
+            return entry.date.startsWith(prefix);
+          }
+
+          if (reportPeriod === 'week') {
+            // Поточний тиждень (Понеділок - Неділя)
+            const day = now.getDay();
+            const diffToMonday = day === 0 ? -6 : 1 - day;
+            const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+            const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+            const minStr = toISODate(monday.getFullYear(), monday.getMonth(), monday.getDate());
+            const maxStr = toISODate(sunday.getFullYear(), sunday.getMonth(), sunday.getDate());
+            return entry.date >= minStr && entry.date <= maxStr;
+          }
+
+          return entry.date <= todayStr;
+        });
+      }
+
+      function renderReports() {
+        const entries = getFilteredReportEntries();
+
+        let totalMins = 0;
+        let totalGross = 0;
+        let totalNet = 0;
+        const byJob = {};
+
+        entries.forEach(e => {
+          const m = calcEntryMetrics(e);
+          totalMins += m.minutes;
+          totalGross += m.gross;
+          totalNet += m.net;
+
+          if (!byJob[m.job.id]) {
+            byJob[m.job.id] = { job: m.job, minutes: 0, gross: 0, count: 0 };
+          }
+          byJob[m.job.id].minutes += m.minutes;
+          byJob[m.job.id].gross += m.gross;
+          byJob[m.job.id].count += 1;
+        });
+
+        const shiftsCount = entries.length;
+        const avgShift = shiftsCount > 0 ? totalGross / shiftsCount : 0;
+        const avgRate = totalMins > 0 ? totalGross / (totalMins / 60) : 0;
+
+        document.getElementById('report-total-gross').textContent = formatMoney(totalGross);
+        document.getElementById('report-total-net').textContent = `Після податків: ${formatMoney(totalNet)}`;
+        document.getElementById('report-total-hours').textContent = formatDuration(totalMins);
+        document.getElementById('report-shifts-count').textContent = `${shiftsCount} змін`;
+        document.getElementById('report-avg-shift').textContent = formatMoney(avgShift);
+        document.getElementById('report-avg-rate').textContent = `${formatMoney(avgRate)}/год`;
+
+        const breakdownEl = document.getElementById('report-jobs-breakdown');
+        breakdownEl.innerHTML = '';
+
+        const items = Object.values(byJob).sort((a, b) => b.gross - a.gross);
+        if (items.length === 0) {
+          breakdownEl.innerHTML = `<div class="text-xs text-appMuted text-center py-4">Немає записів за обраний період</div>`;
+          return;
+        }
+
+        items.forEach(item => {
+          const pct = totalGross > 0 ? Math.round((item.gross / totalGross) * 100) : 0;
+          const row = document.createElement('div');
+          row.className = 'space-y-1.5';
+          row.innerHTML = `
+            <div class="flex items-center justify-between text-xs">
+              <div class="flex items-center gap-2 font-semibold text-white">
+                <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${item.job.color || '#3B82F6'}"></span>
+                <span>${escapeHtml(item.job.name)}</span>
+              </div>
+              <div class="text-right tabular-nums">
+                <span class="font-bold text-white">${formatMoney(item.gross)}</span>
+                <span class="text-appMuted ml-1">(${formatDuration(item.minutes)})</span>
+              </div>
+            </div>
+            <div class="w-full h-2 bg-[#141414] rounded-full overflow-hidden">
+              <div class="h-full rounded-full transition-all duration-300" style="width: ${pct}%; background-color: ${item.job.color || '#3B82F6'}"></div>
+            </div>
+          `;
+          breakdownEl.appendChild(row);
+        });
+      }
+
+      // --- 8. МОДАЛЬНІ ВІКНА (ЗМІНА ТА РОБОТА) ---
+
+      function openShiftModal({ date = null, entry = null } = {}) {
+        const modal = document.getElementById('shift-modal');
+        const title = document.getElementById('shift-modal-title');
+        const deleteBtn = document.getElementById('delete-shift-btn');
+        const jobSelect = document.getElementById('shift-job-id');
+
+        // Заповнюємо список робіт
+        jobSelect.innerHTML = '';
+        state.jobs.forEach(job => {
+          const opt = document.createElement('option');
+          opt.value = job.id;
+          opt.textContent = `${job.name} (${formatMoney(job.rate)}/год)`;
+          jobSelect.appendChild(opt);
+        });
+
+        if (entry) {
+          title.textContent = 'Редагувати зміну';
+          document.getElementById('shift-id').value = entry.id;
+          document.getElementById('shift-date').value = entry.date;
+          jobSelect.value = entry.jobId;
+          document.getElementById('shift-start').value = entry.start;
+          document.getElementById('shift-end').value = entry.end;
+          document.getElementById('shift-break').value = entry.breakMinutes || 0;
+          document.getElementById('shift-note').value = entry.note || '';
+          deleteBtn.classList.remove('hidden');
+        } else {
+          title.textContent = 'Новий запис про роботу';
+          document.getElementById('shift-id').value = '';
+          const today = new Date();
+          document.getElementById('shift-date').value = date || toISODate(today.getFullYear(), today.getMonth(), today.getDate());
+          jobSelect.value = selectedJobFilter !== 'all' ? selectedJobFilter : state.jobs[0].id;
+          document.getElementById('shift-start').value = '09:00';
+          document.getElementById('shift-end').value = '17:00';
+          document.getElementById('shift-break').value = state.settings.defaultBreak || 0;
+          document.getElementById('shift-note').value = '';
+          deleteBtn.classList.add('hidden');
+        }
+
+        updateShiftModalPreview();
+        modal.classList.remove('hidden');
+      }
+
+      function updateShiftModalPreview() {
+        const jobId = document.getElementById('shift-job-id').value;
+        const start = document.getElementById('shift-start').value;
+        const end = document.getElementById('shift-end').value;
+        const breakMins = Number(document.getElementById('shift-break').value) || 0;
+
+        const job = state.jobs.find(j => j.id === jobId) || state.jobs[0];
+        const mins = calcShiftMinutes(start, end, breakMins);
+        const earned = (mins / 60) * (job ? Number(job.rate) : 0);
+
+        document.getElementById('shift-preview-duration').textContent = formatDuration(mins);
+        document.getElementById('shift-preview-earnings').textContent = formatMoney(earned);
+      }
+
+      function openDayEntriesModal(isoDate, dayEntries) {
+        const modal = document.getElementById('day-entries-modal');
+        const [y, m, d] = isoDate.split('-').map(Number);
+        document.getElementById('day-modal-title').textContent = `${d} ${MONTHS_GENITIVE_UA[m - 1]} ${y}`;
+
+        let totalEarned = 0;
+        let totalMins = 0;
+        dayEntries.forEach(e => {
+          const met = calcEntryMetrics(e);
+          totalEarned += met.gross;
+          totalMins += met.minutes;
+        });
+        document.getElementById('day-modal-subtitle').textContent = `${formatMoney(totalEarned)} • ${formatDuration(totalMins)}`;
+
+        const list = document.getElementById('day-modal-list');
+        list.innerHTML = '';
+
+        dayEntries.forEach(entry => {
+          const met = calcEntryMetrics(entry);
+          const item = document.createElement('div');
+          item.className = 'bg-[#141414] border border-appBorder rounded-2xl p-3 flex items-center justify-between cursor-pointer hover:bg-appCardHover';
+          item.innerHTML = `
+            <div>
+              <div class="text-sm font-bold text-white">${entry.start} - ${entry.end} <span class="text-xs font-normal text-appMuted">(${formatDuration(met.minutes)})</span></div>
+              <div class="text-xs text-appMuted mt-0.5">${escapeHtml(met.job.name)}${entry.note ? ' • ' + escapeHtml(entry.note) : ''}</div>
+            </div>
+            <div class="text-sm font-bold text-appBlue tabular-nums">${formatMoney(met.gross)}</div>
+          `;
+          item.addEventListener('click', () => {
+            modal.classList.add('hidden');
+            openShiftModal({ entry });
+          });
+          list.appendChild(item);
+        });
+
+        document.getElementById('day-modal-add-btn').onclick = () => {
+          modal.classList.add('hidden');
+          openShiftModal({ date: isoDate });
+        };
+
+        modal.classList.remove('hidden');
+      }
+
+      function openJobModal(job = null) {
+        const modal = document.getElementById('job-modal');
+        const title = document.getElementById('job-modal-title');
+        const deleteBtn = document.getElementById('delete-job-btn');
+
+        if (job) {
+          title.textContent = 'Редагувати роботу';
+          document.getElementById('job-id').value = job.id;
+          document.getElementById('job-name').value = job.name;
+          document.getElementById('job-rate').value = job.rate;
+          document.getElementById('job-tax').value = job.tax || 0;
+          selectedJobColor = job.color || JOB_COLORS[0];
+          if (state.jobs.length > 1) {
+            deleteBtn.classList.remove('hidden');
+          } else {
+            deleteBtn.classList.add('hidden');
+          }
+        } else {
+          title.textContent = 'Нова робота';
+          document.getElementById('job-id').value = '';
+          document.getElementById('job-name').value = '';
+          document.getElementById('job-rate').value = '';
+          document.getElementById('job-tax').value = '0';
+          selectedJobColor = JOB_COLORS[state.jobs.length % JOB_COLORS.length];
+          deleteBtn.classList.add('hidden');
+        }
+
+        renderJobColorPicker();
+        modal.classList.remove('hidden');
+      }
+
+      function renderJobColorPicker() {
+        const container = document.getElementById('job-color-picker');
+        container.innerHTML = '';
+        JOB_COLORS.forEach(color => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `w-8 h-8 rounded-full transition-transform ${selectedJobColor === color ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-appCard' : 'opacity-70 hover:opacity-100'}`;
+          btn.style.backgroundColor = color;
+          btn.addEventListener('click', () => {
+            selectedJobColor = color;
+            renderJobColorPicker();
+          });
+          container.appendChild(btn);
+        });
+      }
+
+      // --- 9. НАВІГАЦІЯ МІЖ ВКЛАДКАМИ ---
+
+      function switchTab(tabName) {
+        currentTab = tabName;
+        ['calendar', 'jobs', 'reports', 'settings'].forEach(t => {
+          const sec = document.getElementById(`tab-${t}`);
+          if (sec) sec.classList.toggle('hidden', t !== tabName);
+        });
+
+        // Показуємо FAB тільки на вкладці Календар
+        document.getElementById('fab-add-shift').classList.toggle('hidden', tabName !== 'calendar');
+
+        document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+          const isActive = btn.dataset.tab === tabName;
+          btn.classList.toggle('text-white', isActive);
+          btn.classList.toggle('text-appMuted', !isActive);
+          const wrap = btn.querySelector('.nav-icon-wrap');
+          const span = btn.querySelector('span');
+          if (wrap) wrap.classList.toggle('bg-appCardHover', isActive);
+          if (span) {
+            span.classList.toggle('font-semibold', isActive);
+            span.classList.toggle('font-medium', !isActive);
+          }
+        });
+
+        if (tabName === 'calendar') renderCalendar();
+        if (tabName === 'jobs') renderJobs();
+        if (tabName === 'reports') renderReports();
+      }
+
+      // --- 10. ЕКСПОРТ CSV ТА РЕЗЕРВНЕ КОПІЮВАННЯ JSON ---
+
+      function exportCSV() {
+        const entries = getFilteredReportEntries().sort((a, b) => a.date.localeCompare(b.date));
+        if (entries.length === 0) {
+          showToast('Немає записів для експорту');
+          return;
+        }
+
+        const headers = ['Дата', 'Робота', 'Початок', 'Кінець', 'Перерва (хв)', 'Години', 'Ставка', 'Заробіток', 'Нотатка'];
+        const rows = entries.map(e => {
+          const m = calcEntryMetrics(e);
+          return [
+            e.date,
+            `"${m.job.name.replace(/"/g, '""')}"`,
+            e.start,
+            e.end,
+            e.breakMinutes || 0,
+            m.hours.toFixed(2).replace('.', ','),
+            Number(m.job.rate).toFixed(2).replace('.', ','),
+            m.gross.toFixed(2).replace('.', ','),
+            `"${(e.note || '').replace(/"/g, '""')}"`
+          ].join(';');
+        });
+
+        const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `hourly_report_${toISODate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Таблицю CSV завантажено');
+      }
+
+      function exportJSONBackup() {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `hourly_backup_${toISODate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Резервну копію JSON збережено');
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // --- 11. ПІДКЛЮЧЕННЯ ВСІХ ПОДІЙ (EVENT LISTENERS) ---
+
+      function bindEvents() {
+        // Навігація вкладок
+        document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        // Фільтр роботи у хедері
+        document.getElementById('header-job-filter').addEventListener('change', (e) => {
+          selectedJobFilter = e.target.value;
+          if (currentTab === 'calendar') renderCalendar();
+          if (currentTab === 'reports') renderReports();
+        });
+
+        // Кнопка живого таймера Старт / Стоп
+        document.getElementById('live-timer-btn').addEventListener('click', () => {
+          if (!state.activeShift) {
+            const targetJobId = selectedJobFilter !== 'all' ? selectedJobFilter : state.jobs[0].id;
+            state.activeShift = {
+              jobId: targetJobId,
+              startTimeISO: new Date().toISOString()
+            };
+            saveState();
+            updateLiveTimerUI();
+            showToast('Таймер зміни запущено');
+          } else {
+            // Зупинка таймера та збереження зміни
+            const start = new Date(state.activeShift.startTimeISO);
+            const end = new Date();
+            const dateISO = toISODate(start.getFullYear(), start.getMonth(), start.getDate());
+            const startHHMM = `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`;
+            let endHHMM = `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
+
+            // Якщо зміна тривала менше хвилини, додаємо +1 хв для коректності
+            if (startHHMM === endHHMM) {
+              const plusOne = new Date(start.getTime() + 60000);
+              endHHMM = `${String(plusOne.getHours()).padStart(2, '0')}:${String(plusOne.getMinutes()).padStart(2, '0')}`;
+            }
+
+            state.entries.push({
+              id: 'shift_' + Date.now(),
+              date: dateISO,
+              jobId: state.activeShift.jobId,
+              start: startHHMM,
+              end: endHHMM,
+              breakMinutes: state.settings.defaultBreak || 0,
+              note: 'Запис по таймеру'
+            });
+
+            state.activeShift = null;
+            saveState();
+            updateLiveTimerUI();
+            renderCalendar();
+            showToast('Зміну завершено та збережено!');
+          }
+        });
+
+        // Перемикання місяців у календарі
+        document.getElementById('prev-month-btn').addEventListener('click', () => {
+          viewMonth--;
+          if (viewMonth < 0) {
+            viewMonth = 11;
+            viewYear--;
+          }
+          renderCalendar();
+        });
+
+        document.getElementById('next-month-btn').addEventListener('click', () => {
+          viewMonth++;
+          if (viewMonth > 11) {
+            viewMonth = 0;
+            viewYear++;
+          }
+          renderCalendar();
+        });
+
+        // Клік на назву місяця повертає на поточний місяць
+        document.getElementById('month-title-btn').addEventListener('click', () => {
+          const now = new Date();
+          viewYear = now.getFullYear();
+          viewMonth = now.getMonth();
+          renderCalendar();
+          showToast('Поточний місяць');
+        });
+
+        // Перемикання сортування днів (зверху вниз / знизу вверх)
+        document.getElementById('toggle-sort-btn').addEventListener('click', () => {
+          state.settings.reverseDays = !state.settings.reverseDays;
+          saveState();
+          renderCalendar();
+          showToast(state.settings.reverseDays ? 'Новіші дні зверху' : 'Хронологічний порядок (1 → 31)');
+        });
+
+        // FAB кнопка додавання зміни
+        document.getElementById('fab-add-shift').addEventListener('click', () => {
+          openShiftModal();
+        });
+
+        // Модалка зміни: оновлення превʼю при зміні полів
+        ['shift-job-id', 'shift-start', 'shift-end', 'shift-break'].forEach(id => {
+          document.getElementById(id).addEventListener('input', updateShiftModalPreview);
+        });
+
+        document.getElementById('close-shift-modal').addEventListener('click', () => {
+          document.getElementById('shift-modal').classList.add('hidden');
+        });
+
+        document.getElementById('close-day-modal').addEventListener('click', () => {
+          document.getElementById('day-entries-modal').classList.add('hidden');
+        });
+
+        // Збереження зміни
+        document.getElementById('shift-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('shift-id').value;
+          const date = document.getElementById('shift-date').value;
+          const jobId = document.getElementById('shift-job-id').value;
+          const start = document.getElementById('shift-start').value;
+          const end = document.getElementById('shift-end').value;
+          const breakMinutes = Number(document.getElementById('shift-break').value) || 0;
+          const note = document.getElementById('shift-note').value.trim();
+
+          if (id) {
+            const idx = state.entries.findIndex(item => item.id === id);
+            if (idx !== -1) {
+              state.entries[idx] = { ...state.entries[idx], date, jobId, start, end, breakMinutes, note, isSample: false };
+            }
+            showToast('Запис оновлено');
+          } else {
+            state.entries.push({
+              id: 'shift_' + Date.now(),
+              date,
+              jobId,
+              start,
+              end,
+              breakMinutes,
+              note
+            });
+            showToast('Зміну додано');
+          }
+
+          // Перемикаємо календар на місяць збереженого запису
+          const [y, m] = date.split('-').map(Number);
+          viewYear = y;
+          viewMonth = m - 1;
+
+          saveState();
+          document.getElementById('shift-modal').classList.add('hidden');
+          renderCalendar();
+          if (currentTab === 'reports') renderReports();
+        });
+
+        // Видалення зміни
+        document.getElementById('delete-shift-btn').addEventListener('click', () => {
+          const id = document.getElementById('shift-id').value;
+          if (!id) return;
+          askConfirm('Видалити запис?', 'Цей запис про робочу зміну буде видалено безповоротно.', () => {
+            state.entries = state.entries.filter(e => e.id !== id);
+            saveState();
+            document.getElementById('shift-modal').classList.add('hidden');
+            renderCalendar();
+            showToast('Запис видалено');
+          });
+        });
+
+        // Роботи: відкриття модалки та збереження
+        document.getElementById('open-add-job-btn').addEventListener('click', () => openJobModal());
+        document.getElementById('close-job-modal').addEventListener('click', () => {
+          document.getElementById('job-modal').classList.add('hidden');
+        });
+
+        document.getElementById('job-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('job-id').value;
+          const name = document.getElementById('job-name').value.trim();
+          const rate = parseFloat(document.getElementById('job-rate').value) || 0;
+          const tax = parseFloat(document.getElementById('job-tax').value) || 0;
+
+          if (!name) return;
+
+          if (id) {
+            const idx = state.jobs.findIndex(j => j.id === id);
+            if (idx !== -1) {
+              state.jobs[idx] = { ...state.jobs[idx], name, rate, tax, color: selectedJobColor };
+            }
+            showToast('Роботу оновлено');
+          } else {
+            state.jobs.push({
+              id: 'job_' + Date.now(),
+              name,
+              rate,
+              tax,
+              color: selectedJobColor
+            });
+            showToast('Нову роботу додано');
+          }
+
+          saveState();
+          document.getElementById('job-modal').classList.add('hidden');
+          renderHeaderJobFilter();
+          renderJobs();
+          renderCalendar();
+        });
+
+        document.getElementById('delete-job-btn').addEventListener('click', () => {
+          const id = document.getElementById('job-id').value;
+          if (!id || state.jobs.length <= 1) return;
+          askConfirm('Видалити роботу?', 'Записи змін залишаться, але будуть привʼязані до основної роботи.', () => {
+            state.jobs = state.jobs.filter(j => j.id !== id);
+            const fallbackId = state.jobs[0].id;
+            state.entries.forEach(e => {
+              if (e.jobId === id) e.jobId = fallbackId;
+            });
+            saveState();
+            document.getElementById('job-modal').classList.add('hidden');
+            renderHeaderJobFilter();
+            renderJobs();
+            renderCalendar();
+            showToast('Роботу видалено');
+          });
+        });
+
+        // Звіти: перемикання періоду та експорт CSV
+        document.querySelectorAll('.report-period-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            reportPeriod = btn.dataset.period;
+            document.querySelectorAll('.report-period-btn').forEach(b => {
+              const active = b.dataset.period === reportPeriod;
+              b.className = active
+                ? 'report-period-btn py-2 px-1 rounded-xl text-xs font-semibold bg-appBlue text-white transition'
+                : 'report-period-btn py-2 px-1 rounded-xl text-xs font-medium text-appMuted transition';
+            });
+            renderReports();
+          });
+        });
+
+        document.getElementById('export-csv-btn').addEventListener('click', exportCSV);
+
+        // Налаштування: валюта, перерва, бекапи
+        const currSelect = document.getElementById('setting-currency');
+        currSelect.value = state.settings.currency;
+        currSelect.addEventListener('change', (e) => {
+          state.settings.currency = e.target.value;
+          saveState();
+          renderHeaderJobFilter();
+          renderCalendar();
+          showToast(`Валюту змінено на ${state.settings.currency}`);
+        });
+
+        const breakInput = document.getElementById('setting-default-break');
+        breakInput.value = state.settings.defaultBreak || 0;
+        breakInput.addEventListener('change', (e) => {
+          state.settings.defaultBreak = Math.max(0, parseInt(e.target.value, 10) || 0);
+          saveState();
+          showToast('Перерву за замовчуванням збережено');
+        });
+
+        document.getElementById('backup-export-btn').addEventListener('click', exportJSONBackup);
+
+        document.getElementById('backup-import-input').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const imported = JSON.parse(ev.target.result);
+              if (!imported || !Array.isArray(imported.jobs) || !Array.isArray(imported.entries)) {
+                throw new Error('Невірний формат файлу');
+              }
+              state = imported;
+              saveState();
+              renderHeaderJobFilter();
+              updateLiveTimerUI();
+              switchTab('calendar');
+              showToast('Дані успішно відновлено!');
+            } catch (err) {
+              showToast('Помилка: пошкоджений JSON-файл');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('clear-sample-btn').addEventListener('click', () => {
+          const before = state.entries.length;
+          state.entries = state.entries.filter(e => !e.isSample);
+          saveState();
+          renderCalendar();
+          const removed = before - state.entries.length;
+          showToast(removed > 0 ? `Видалено ${removed} демо-записів` : 'Демо-записів уже немає');
+        });
+
+        document.getElementById('reset-all-btn').addEventListener('click', () => {
+          askConfirm('Очистити всі дані?', 'Усі ваші зміни та роботи будуть видалені. Рекомендуємо спочатку зробити експорт JSON.', () => {
+            localStorage.removeItem(STORAGE_KEY);
+            state = getDefaultState();
+            state.entries = []; // Повністю чистий список
+            saveState();
+            renderHeaderJobFilter();
+            updateLiveTimerUI();
+            switchTab('calendar');
+            showToast('Усі дані очищено');
+          });
+        });
+      }
+
+      // --- 12. ІНІЦІАЛІЗАЦІЯ ДОДАТКА ---
+      function init() {
+        setupPWA();
+        renderHeaderJobFilter();
+        updateLiveTimerUI();
+        bindEvents();
+        switchTab('calendar');
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
